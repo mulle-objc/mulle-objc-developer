@@ -1,5 +1,7 @@
 # File Organization
-<!-- Keywords: file, organization, split, add, reflect, multi-file, source, class, category, header, import -->
+<!-- Keywords: file, organization, split, add, reflect, multi-file, source, class, category, header, import, objc -->
+
+Add ObjC classes, categories, and plain files with `mulle-sde add`.
 
 ## Adding source files
 

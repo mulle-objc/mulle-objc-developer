@@ -2,6 +2,8 @@
 
 <!-- Keywords: reviewer, code-review, objc, checklist -->
 
+Review ObjC for duplicate sends, ownership slips, and style breaks.
+
 ## 1. Avoid duplicate method calls — use a local variable
 
 Repeating the same message send in multiple branches is wasteful and noisy.

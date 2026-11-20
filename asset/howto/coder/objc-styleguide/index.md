@@ -2,6 +2,8 @@
 
 <!-- Keywords: syntax, edit, objc, styleguide -->
 
+ObjC conventions for mulle: ivars, properties, ownership, and syntax.
+
 This document outlines the coding conventions. All contributions must adhere to
 these rules to maintain code consistency and readability.
 
@@ -52,9 +54,44 @@ these rules to maintain code consistency and readability.
 
 #### 2.1. Variable Declaration
 -   Declare all local variables at the top of the function block (C89 style).
+-   Do not declare a variable after any statement. This is a C89 error, even
+    inside a loop or after an `if` block. Declare per-loop and per-frame
+    temporaries at the top of the function and assign them where they are
+    needed.
 -   Sort variable declarations alphabetically by name.
 -   Declare one variable per line, except for trivial counters
     (e.g., `int i, n;`).
+
+    ```objc
+    /* wrong: declaration after a statement inside a loop */
+    for( i = 0; i < count; i++)
+    {
+       if( enemy->alive)
+       {
+          enemy->x += dx;
+       }
+
+       CGFloat   angle;
+       CGFloat   spread;
+
+       angle  = mulle_random_angle();
+       spread = mulle_random_spread();
+    }
+
+    /* right: declare at the top of the function */
+    CGFloat   angle;
+    CGFloat   spread;
+
+    for( i = 0; i < count; i++)
+    {
+       ...
+       angle  = mulle_random_angle();
+       spread = mulle_random_spread();
+    }
+    ```
+
+-   Game-loop and draw functions are especially likely to trigger this rule:
+    declare every per-frame temporary at the top of the function.
 
 #### 2.2. Initialization
 -   Variables should not be initialized at declaration by default.
@@ -101,7 +138,8 @@ these rules to maintain code consistency and readability.
 
 ### 4.2. Properties
 
--   Just declare the @property in the @interface, skip instance variable declaration, do not @synthesize, do not manage in -dealloc. This is all done automatically and properly
+-   For property-backed state, declare the @property in the @interface and skip the explicit instance variable declaration; do not @synthesize, do not manage in -dealloc. This is all done automatically and properly
+-   For non-property instance variables, declare them in the @interface, never in the @implementation.
 -   Do not use dot-syntax for property access.
 -   Prefer non-mutable state in properties, prefer `(copy)` over `(retain)` when possible
 -   Do not use strong use retain or copy instead
