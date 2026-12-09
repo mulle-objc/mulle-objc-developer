@@ -28,6 +28,6 @@ RUN DEBIAN_FRONTEND=noninteractive \
    && chmod 755 installer-all \
    && ./installer-all /usr no \
 \
-   && wget "https://github.com/mulle-cc/mulle-clang-project/releases/download/22.1.8.8/mulle-clang-22.1.8.8-bookworm-amd64.deb"  \
-   && dpkg --install "mulle-clang-22.1.8.8-bookworm-amd64.deb"
+   && wget "https://github.com/mulle-cc/mulle-clang-project/releases/download/23.1.3.2/mulle-clang-23.1.3.2-bookworm-amd64.deb"  \
+   && dpkg --install "mulle-clang-23.1.3.2-bookworm-amd64.deb"
 
