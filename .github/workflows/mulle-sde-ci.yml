@@ -31,7 +31,7 @@ jobs:
 
     - uses: mulle-sde/github-ci@v2
 
-    - uses: mulle-cc/github-ci@v13
+    - uses: mulle-cc/github-ci@v14
       
     - name: List extensions
       run: |
