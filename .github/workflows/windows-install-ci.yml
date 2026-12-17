@@ -1,0 +1,311 @@
+name: Windows Install CI
+
+# Manual smoke test for the Windows instructions on
+# https://mulle-objc.github.io/install.html.
+#
+# This workflow deliberately has no push, pull_request or schedule trigger.
+# Run it after changing the install page or releasing a compiler to verify
+# that the documented download URLs, installer, and cmake + git examples
+# still work. Keep the defaults below in sync with install.html.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "mulle-clang version documented on the install page"
+        required: true
+        type: string
+        default: "23.1.7.0"
+      run_cmake_examples:
+        description: "Build and run the documented cmake + git examples"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  MULLE_CLANG_VERSION: ${{ inputs.version }}
+
+jobs:
+  windows-native:
+    name: Windows native installer and examples
+    runs-on: windows-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Show runner tool versions
+        shell: pwsh
+        run: |
+          cmake --version
+          git --version
+          $PSVersionTable.PSVersion.ToString()
+
+      - name: Download the documented Windows installer
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = "https://github.com/mulle-cc/mulle-clang-project/releases/download/$env:VERSION/mulle-clang-$env:VERSION-windows-x64.exe"
+          $installer = Join-Path $env:RUNNER_TEMP "mulle-clang-$env:VERSION-windows-x64.exe"
+
+          Write-Host "Downloading $url"
+          curl.exe -fL --retry 3 --output $installer $url
+          if ($LASTEXITCODE -ne 0) {
+            throw "Download failed ($LASTEXITCODE): $url"
+          }
+          if (-not (Test-Path $installer) -or (Get-Item $installer).Length -eq 0) {
+            throw "Downloaded installer is missing or empty: $installer"
+          }
+
+          "INSTALLER=$installer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Run the documented silent install
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $arguments = @('/VERYSILENT', '/NORESTART')
+          Write-Host "Running $env:INSTALLER $($arguments -join ' ')"
+
+          $process = Start-Process -FilePath $env:INSTALLER -ArgumentList $arguments -Wait -PassThru
+          Write-Host "Installer exit code: $($process.ExitCode)"
+          if ($process.ExitCode -ne 0) {
+            throw "Installer failed with exit code $($process.ExitCode)"
+          }
+
+      - name: Verify the documented install result
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:ProgramFiles "mulle-objc\mulle-clang-project\$env:VERSION"
+          Write-Host "Checking install directory: $app"
+          if (-not (Test-Path $app -PathType Container)) {
+            throw "Documented install directory is missing: $app"
+          }
+
+          $required = @(
+            'bin\mulle-clang.exe',
+            'bin\clang-cl.exe',
+            'bin\ld.lld.exe',
+            'bin\libc++.dll',
+            'generic-w64-mingw32\include\stdio.h',
+            'x86_64-w64-mingw32\lib'
+          )
+          foreach ($relative in $required) {
+            $path = Join-Path $app $relative
+            if (-not (Test-Path $path)) {
+              throw "Installed toolchain is missing: $path"
+            }
+          }
+
+          $builtins = Get-ChildItem -Path (Join-Path $app 'lib\clang') -Recurse -Filter 'libclang_rt.builtins*.a' -ErrorAction SilentlyContinue
+          if (-not $builtins) {
+            throw 'Installed compiler-rt builtins are missing'
+          }
+
+          $bin = Join-Path $app 'bin'
+          $machinePath = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name Path).Path
+          if ($machinePath -notlike "*$bin*") {
+            throw "Machine PATH does not contain $bin"
+          }
+
+          $llvm = Get-Item -Path 'HKLM:\SOFTWARE\LLVM\LLVM' -ErrorAction Stop
+          $llvmDir = [string] $llvm.GetValue('')
+          if ($llvmDir.TrimEnd('\') -ne $app.TrimEnd('\')) {
+            throw "LLVM registry points to '$llvmDir', expected '$app'"
+          }
+
+          # Make the freshly installed bin directory visible to later steps,
+          # as it would be in a new shell.
+          $env:Path = "$bin;$($env:Path)"
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Smoke-test mulle-clang and compile C code
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $versionOutput = (& mulle-clang --version | Out-String).Trim()
+          $versionExit = $LASTEXITCODE
+          Write-Host $versionOutput
+          if ($versionExit -ne 0) {
+            throw "mulle-clang --version failed with exit code $versionExit"
+          }
+          if ($versionOutput -notmatch [regex]::Escape($env:VERSION)) {
+            throw "mulle-clang --version does not mention $env:VERSION"
+          }
+
+          & clang-cl --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "clang-cl --version failed with exit code $LASTEXITCODE"
+          }
+
+          & ld.lld --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "ld.lld --version failed with exit code $LASTEXITCODE"
+          }
+
+          $work = Join-Path $env:RUNNER_TEMP 'compiler-smoke'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          Set-Location $work
+          $source = @'
+          #include <stdio.h>
+          int main(void) { puts("hello from mulle-clang on Windows"); return 0; }
+          '@
+          $source | Set-Content -Path hello.c -Encoding ascii
+
+          & mulle-clang hello.c -o hello.exe
+          if ($LASTEXITCODE -ne 0) {
+            throw "mulle-clang failed to compile hello.c"
+          }
+
+          $output = (& .\hello.exe | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) {
+            throw "hello.exe failed with exit code $LASTEXITCODE"
+          }
+          Write-Host $output
+          if ($output -ne 'hello from mulle-clang on Windows') {
+            throw "Unexpected hello.exe output: $output"
+          }
+
+      - name: Build MulleObjC cmake + git example
+        if: ${{ inputs.run_cmake_examples }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'cmake-MulleObjC'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Set-Location $root
+
+          git clone -b MulleObjC https://github.com/mulle-objc/cmake-git-only-example hello
+          if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
+          Set-Location hello
+
+          cmake -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
+
+          cmake --build kitchen --parallel
+          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
+
+          $exe = Get-ChildItem -Path kitchen -Recurse -Filter hello.exe -File | Select-Object -First 1
+          if (-not $exe) { throw 'hello.exe was not produced' }
+          Write-Host "Running $($exe.FullName)"
+          $output = (& $exe.FullName | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "hello.exe failed with exit code $LASTEXITCODE" }
+          Write-Host $output
+          if ($output -notmatch 'Hello, VfL Bochum 1848') {
+            throw "Unexpected MulleObjC output: $output"
+          }
+
+      - name: Build MulleFoundation cmake + git example
+        if: ${{ inputs.run_cmake_examples }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'cmake-MulleFoundation'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Set-Location $root
+
+          git clone -b MulleFoundation https://github.com/mulle-objc/cmake-git-only-example hello
+          if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
+          Set-Location hello
+
+          cmake -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
+
+          cmake --build kitchen --parallel
+          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
+
+          $exe = Get-ChildItem -Path kitchen -Recurse -Filter hello.exe -File | Select-Object -First 1
+          if (-not $exe) { throw 'hello.exe was not produced' }
+          Write-Host "Running $($exe.FullName)"
+          $output = (& $exe.FullName | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "hello.exe failed with exit code $LASTEXITCODE" }
+          Write-Host $output
+          if ($output -notmatch 'VfL Bochum 1848' -or $output -notmatch 'VmZMIEJvY2h1bSAxODQ4') {
+            throw "Unexpected MulleFoundation output: $output"
+          }
+
+      - name: Build MulleWebFoundation cmake + git example
+        if: ${{ inputs.run_cmake_examples }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'cmake-MulleWebFoundation'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Set-Location $root
+
+          git clone -b MulleWebFoundation https://github.com/mulle-objc/cmake-git-only-example hello
+          if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
+          Set-Location hello
+
+          cmake -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
+
+          cmake --build kitchen --parallel
+          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
+
+          $exe = Get-ChildItem -Path kitchen -Recurse -Filter hello.exe -File | Select-Object -First 1
+          if (-not $exe) { throw 'hello.exe was not produced' }
+          Write-Host "Running $($exe.FullName)"
+          $output = (& $exe.FullName | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "hello.exe failed with exit code $LASTEXITCODE" }
+          Write-Host $output
+          if ($output -notmatch 'VfL Bochum 1848' -or $output -notmatch 'VmZMIEJvY2h1bSAxODQ4') {
+            throw "Unexpected MulleWebFoundation output: $output"
+          }
+
+  linux-to-windows:
+    name: Linux to Windows cross toolchain
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Show runner tool versions
+        run: |
+          cmake --version
+          git --version
+          . /etc/os-release
+          echo "${PRETTY_NAME}"
+
+      - name: Download and install the documented cross package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          deb="mulle-clang-project-windows-${VERSION}-jammy-amd64.deb"
+          url="https://github.com/mulle-cc/mulle-clang-project/releases/download/${VERSION}/${deb}"
+          echo "Downloading ${url}"
+          curl -fLO "${url}"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./${deb}"
+          test -x /opt/mulle-clang-project-windows/latest/bin/x86_64-w64-mingw32-clang
+          test "$(readlink /opt/mulle-clang-project-windows/latest)" = "${VERSION}"
+          echo "/opt/mulle-clang-project-windows/latest/bin" >> "$GITHUB_PATH"
+
+      - name: Compile a Windows executable and run it with wine
+        run: |
+          set -euo pipefail
+          export PATH="/opt/mulle-clang-project-windows/latest/bin:${PATH}"
+
+          x86_64-w64-mingw32-clang --version
+          cat > hello.c <<'EOF'
+          #include <stdio.h>
+          int main(void) { puts("hello from mulle-clang cross compiler"); return 0; }
+          EOF
+          x86_64-w64-mingw32-clang hello.c -o hello.exe
+          file hello.exe
+          file hello.exe | grep -q 'PE32+'
+
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y wine
+          export WINEDEBUG=-all
+          export WINEPREFIX="${RUNNER_TEMP}/wine-prefix"
+          output="$(wine hello.exe)"
+          echo "${output}"
+          test "${output}" = "hello from mulle-clang cross compiler"
