@@ -39,6 +39,7 @@ jobs:
         shell: pwsh
         run: |
           cmake --version
+          ninja --version
           git --version
           $PSVersionTable.PSVersion.ToString()
 
@@ -187,7 +188,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
           Set-Location hello
 
-          cmake -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
+          cmake -G Ninja -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 
           cmake --build kitchen --parallel
@@ -216,7 +217,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
           Set-Location hello
 
-          cmake -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
+          cmake -G Ninja -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 
           cmake --build kitchen --parallel
@@ -245,7 +246,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
           Set-Location hello
 
-          cmake -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
+          cmake -G Ninja -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 
           cmake --build kitchen --parallel
@@ -306,6 +307,6 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y wine
           export WINEDEBUG=-all
           export WINEPREFIX="${RUNNER_TEMP}/wine-prefix"
-          output="$(wine hello.exe)"
+          output="$(wine hello.exe | tr -d '\r')"
           echo "${output}"
           test "${output}" = "hello from mulle-clang cross compiler"
