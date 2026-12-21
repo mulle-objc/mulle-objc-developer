@@ -181,6 +181,43 @@ jobs:
             throw "Unexpected hello.exe output: $output"
           }
 
+      - name: Initialize MSVC developer environment
+        if: ${{ inputs.run_cmake_examples }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe not found: $vswhere"
+          }
+          $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Out-String).Trim()
+          if (-not $vsPath) {
+            throw 'Visual Studio with MSVC C++ tools is not installed'
+          }
+          $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
+          if (-not (Test-Path $vcvars)) {
+            throw "vcvars64.bat not found: $vcvars"
+          }
+          Write-Host "Loading MSVC environment from $vcvars"
+
+          $environment = @{}
+          cmd /c "`"$vcvars`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              $environment[$matches[1]] = $matches[2]
+            }
+          }
+          if (-not $environment.ContainsKey('LIB') -or -not $environment.ContainsKey('INCLUDE')) {
+            throw 'vcvars64.bat did not set LIB and INCLUDE'
+          }
+          foreach ($name in @('INCLUDE', 'LIB', 'LIBPATH', 'VCINSTALLDIR', 'VCToolsInstallDir', 'WindowsSdkDir', 'WindowsSDKVersion', 'UniversalCRTSdkDir', 'UCRTVersion')) {
+            if ($environment.ContainsKey($name)) {
+              "$name=$($environment[$name])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+          if ($environment.ContainsKey('Path')) {
+            ($environment['Path'] -split ';' | Where-Object { $_ }) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
+
       - name: Build MulleObjC cmake + git example
         if: ${{ inputs.run_cmake_examples }}
         shell: pwsh
