@@ -90,6 +90,7 @@ jobs:
 
           $required = @(
             'bin\mulle-clang.exe',
+            'bin\mulle-clang-cl.exe',
             'bin\clang-cl.exe',
             'bin\ld.lld.exe',
             'bin\libc++.dll',
@@ -142,6 +143,11 @@ jobs:
             throw "mulle-clang --version does not mention $env:VERSION"
           }
 
+          & mulle-clang-cl --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "mulle-clang-cl --version failed with exit code $LASTEXITCODE"
+          }
+
           & clang-cl --version
           if ($LASTEXITCODE -ne 0) {
             throw "clang-cl --version failed with exit code $LASTEXITCODE"
@@ -188,7 +194,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
           Set-Location hello
 
-          cmake -G Ninja -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
+          cmake -G Ninja -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang-cl
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 
           cmake --build kitchen --parallel
@@ -217,7 +223,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
           Set-Location hello
 
-          cmake -G Ninja -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
+          cmake -G Ninja -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang-cl
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 
           cmake --build kitchen --parallel
@@ -246,7 +252,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
           Set-Location hello
 
-          cmake -G Ninja -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang
+          cmake -G Ninja -S . -B kitchen -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=mulle-clang-cl
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 
           cmake --build kitchen --parallel
