@@ -15,7 +15,7 @@ on:
         description: "mulle-clang version documented on the install page"
         required: true
         type: string
-        default: "23.1.7.1"
+        default: "23.1.7.2"
       run_cmake_examples:
         description: "Build and run the documented cmake + git examples"
         required: true
